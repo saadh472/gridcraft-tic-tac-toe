@@ -106,7 +106,7 @@ The pure `GameRules` class checks all eight winning lines before checking for a 
 
 ## Persistence and tests
 
-SQLite stores game snapshots, individual moves, UUID request fingerprints, and schema version 1. Startup creates missing schema objects without deleting history. Future schema changes need an explicit migration; this application is intended for a single server instance and local workspace, not multiple replicas.
+SQLite stores game snapshots, individual moves, UUID request fingerprints, and schema version 1. History loads games and ordered moves in two bulk queries, and statistics use one aggregate query, so query counts stay constant as rounds accumulate. Startup creates missing schema objects without deleting history. Future schema changes need an explicit migration; this application is intended for a single server instance and local workspace, not multiple replicas.
 
 Back up with SQLite's backup API, or stop the application and copy the SQLite file and any WAL companion files. Keep databases and backups outside public source control. The API does not expose a delete or destructive reset route.
 

@@ -90,6 +90,30 @@ class GameApiIntegrationTest {
         assertEquals("DRAW",game.path("winner").asText()); assertEquals("FINISHED",game.path("status").asText());
         assertEquals(0,game.path("winningLine").size()); assertEquals(1,call("GET","/stats",null,false).body.path("draws").asInt());
     }
+    @Test void historyKeepsEachGamesOrderedMovesAndStatisticsIncludeEveryOutcome() throws Exception {
+        login();
+        assertEquals(0,call("GET","/games",null,false).body.size());
+        assertEquals(json.readTree("{\"totalGames\":0,\"completedGames\":0,\"activeGames\":0,\"xWins\":0,\"oWins\":0,\"draws\":0}"),
+            call("GET","/stats",null,false).body);
+        List<JsonNode> saved=new ArrayList<>();
+        for(int[] sequence:List.of(new int[]{0,3,1,4,2},new int[]{0,3,1,4,8,5},new int[]{0,1,2,4,3,5,7,6,8})) {
+            JsonNode game=create("LOCAL");
+            for(int square:sequence) {
+                var result=move(game,square); assertEquals(200,result.status,result.body.toString()); game=result.body;
+            }
+            saved.add(game);
+        }
+        var solo=move(create("SOLO"),0); assertEquals(200,solo.status); saved.add(solo.body);
+        saved.add(create("LOCAL"));
+        var history=call("GET","/games",null,false); assertEquals(200,history.status); assertEquals(saved.size(),history.body.size());
+        for(int index=0;index<saved.size();index++) {
+            JsonNode expected=saved.get(saved.size()-1-index);
+            assertEquals(expected,history.body.get(index),"History must preserve every board and its own ordered moves, newest game first.");
+            assertEquals(expected,call("GET","/games/"+expected.path("id").asLong(),null,false).body);
+        }
+        assertEquals(json.readTree("{\"totalGames\":5,\"completedGames\":3,\"activeGames\":2,\"xWins\":1,\"oWins\":1,\"draws\":1}"),
+            call("GET","/stats",null,false).body);
+    }
     @Test void rejectsUnknownFieldsFloatsNumericStringsAndInvalidRanges() throws Exception {
         login();
         var wrong=new LinkedHashMap<String,Object>(Map.of("mode","SOLO","requestId",UUID.randomUUID().toString())); wrong.put("board",List.of("X"));

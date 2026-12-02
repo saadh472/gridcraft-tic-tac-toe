@@ -11,9 +11,9 @@ A full-stack Tic-Tac-Toe application with a React interface, a Java API, and per
 - **Solo play:** the human plays X against a deterministic minimax opponent playing O. Exhaustive solver tests cover every possible human continuation.
 - **Two players on one device:** alternate X and O on the same board. This is local shared-device play, not remote multiplayer.
 - **Authoritative game rules:** the Java service validates turns, squares, board revisions, wins, and draws. The browser renders the returned state.
-- **Persistent history and replay:** SQLite stores each board, ordered moves, and results. Resume an active round or step through a saved game.
+- **Persistent history and replay:** SQLite stores each board, ordered moves, and results. Filter rounds by mode and status, resume an active round, or jump to any saved move with the replay timeline.
 - **Workspace statistics:** review completed rounds, active games, X wins, O wins, and draws from saved records.
-- **Safer requests:** session cookies, CSRF protection, validated JSON, conditional board revisions, and UUID request keys prevent accidental repeated moves.
+- **Safer requests:** session cookies, CSRF protection, validated JSON, conditional board revisions, and UUID request keys prevent accidental repeated moves. Interrupted writes and server failures require an explicit refresh before play continues.
 - **Accessible controls:** keyboard navigation, visible focus, descriptive board buttons, responsive layouts, reduced-motion support, and self-hosted typography.
 
 ## Start on Windows
@@ -58,8 +58,8 @@ The Java server serves `frontend/dist` and `/api` on one origin. There is no sep
 
 1. Sign in with the local demo account and choose **Solo** or **Two players**.
 2. Start a round and select a square. In solo mode, the server saves the human move and the computer reply together.
-3. Finish the round, review its result, and select it in history.
-4. Use replay controls to inspect the move sequence. Return to the saved board to resume an unfinished round.
+3. Finish the round, review its result, and select it in history. Combine the mode and status filters to find a particular kind of round; **Clear filters** restores the full list.
+4. Select a move in the replay timeline, use the slider, or step backward and forward to inspect the sequence. Each timeline entry identifies the mark and its row and column; **Start** shows the empty board. Return to the saved board to resume an unfinished round.
 5. Restart the app and sign in again. Saved games and statistics remain in SQLite.
 
 The browser retains only the selected game ID as a convenience. SQLite remains the source of game state. If a write's result is uncertain, refresh the saved state before making another move; the interface does not silently replay writes.
@@ -90,7 +90,7 @@ npm test --prefix frontend
 npm run build --prefix frontend
 ```
 
-Backend checks include wins and draws, exhaustive minimax behavior, authenticated HTTP calls, CSRF, invalid input, concurrent moves, idempotent retries, and a real application restart against the same database. Frontend checks cover authentication, board interaction, history, replay, and failed-request recovery. Tests use isolated records rather than the local demo database.
+Backend checks include wins and draws, exhaustive minimax behavior, authenticated HTTP calls, CSRF, invalid input, concurrent moves, idempotent retries, mixed game histories, and a real application restart against the same database. Frontend checks cover authentication, board interaction, combined history filters, move-by-move replay, and recovery after uncertain writes, server errors, and interrupted refreshes. Tests use isolated records rather than the local demo database.
 
 GitHub Actions runs the Java checks and frontend tests/build on pushes and pull requests. Dependency update proposals still require review and testing before merging.
 

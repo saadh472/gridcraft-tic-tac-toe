@@ -30,6 +30,28 @@ test('network failures on a move are uncertain and never automatically replayed'
   await expect(api.move(1, 4, 0, crypto.randomUUID())).rejects.toMatchObject({ uncertain: true, status: 0 });
   expect(fetcher).toHaveBeenCalledTimes(1);
 });
+
+test('server failures on writes require a refresh without repeating the request', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(makeResponse({ message: 'Game could not be confirmed.' }, 500))
+    .mockResolvedValueOnce(makeResponse({ message: 'Service unavailable.' }, 503));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(api.create('LOCAL', crypto.randomUUID())).rejects.toMatchObject({ status: 500, uncertain: true });
+  await expect(api.move(1, 4, 0, crypto.randomUUID())).rejects.toMatchObject({ status: 503, uncertain: true });
+  expect(fetcher).toHaveBeenCalledTimes(2);
+});
+
+test('a failed read and rejected client requests do not imply an uncertain write', async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(makeResponse({ message: 'Service unavailable.' }, 503))
+    .mockResolvedValueOnce(makeResponse({ message: 'Invalid move.' }, 400))
+    .mockResolvedValueOnce(makeResponse({ message: 'Incorrect credentials.' }, 401));
+  vi.stubGlobal('fetch', fetcher);
+  await expect(api.games()).rejects.toMatchObject({ status: 503, uncertain: false });
+  await expect(api.move(1, 4, 0, crypto.randomUUID())).rejects.toMatchObject({ status: 400, uncertain: false });
+  await expect(api.login('player', 'invalid')).rejects.toMatchObject({ status: 401, uncertain: false });
+  expect(fetcher).toHaveBeenCalledTimes(3);
+});
 test('expired API sessions notify the auth gate while rejected login does not', async () => {
   const expired = vi.fn(); window.addEventListener('gridcraft:session-expired', expired);
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(makeResponse({ message: 'Sign in again.' }, 401)));
@@ -37,6 +59,19 @@ test('expired API sessions notify the auth gate while rejected login does not', 
     await expect(api.games()).rejects.toBeInstanceOf(ApiError);
     expect(expired).toHaveBeenCalledTimes(1);
     await expect(api.login('player', 'invalid')).rejects.toBeInstanceOf(ApiError);
+    expect(expired).toHaveBeenCalledTimes(1);
+  } finally { window.removeEventListener('gridcraft:session-expired', expired); }
+});
+
+test('an unreadable unauthorized response still returns the user to sign-in', async () => {
+  const expired = vi.fn(); window.addEventListener('gridcraft:session-expired', expired);
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(() => Promise.resolve(
+    new Response('<html>Sign in again.</html>', { status: 401, headers: { 'Content-Type': 'text/html' } })
+  )));
+  try {
+    await expect(api.games()).rejects.toMatchObject({ status: 401, uncertain: false });
+    expect(expired).toHaveBeenCalledTimes(1);
+    await expect(api.login('player', 'invalid')).rejects.toMatchObject({ status: 401 });
     expect(expired).toHaveBeenCalledTimes(1);
   } finally { window.removeEventListener('gridcraft:session-expired', expired); }
 });

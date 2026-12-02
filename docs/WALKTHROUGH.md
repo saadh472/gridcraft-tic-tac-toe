@@ -22,7 +22,9 @@ Board cells are buttons with descriptions for their row, column, and current mar
 
 ## 4. Review and replay
 
-Select a saved round from history. Step through its ordered moves using the replay controls. Replay changes the displayed board only; it does not modify stored moves or create a new game.
+Use the history's **Status** and **Mode** filters together to find saved solo or two-player rounds that are active or completed. The matching count shows how many rounds are visible; **Clear filters** restores all saved rounds. Each history entry includes its round ID and last-updated time.
+
+Select a saved round from history. Choose any entry in the move timeline to see the board immediately after that move, or select **Start** for the empty board. Entries show the player mark and row/column coordinates. The slider and previous/next buttons also step through the sequence. The selected move is highlighted, and live turn prompts are hidden while replaying. Replay changes the displayed board only; it does not modify stored moves or create a new game.
 
 Return to the saved board to resume a round that is still active. The application remembers the selected game ID where browser storage is available, while game content and statistics remain in SQLite.
 
@@ -30,7 +32,7 @@ Return to the saved board to resume a round that is still active. The applicatio
 
 Stop the local app, start it again, and sign in. The saved history should remain available. Tests also verify this with a real application restart against a temporary SQLite file.
 
-If the connection fails while submitting a move, use the interface's refresh action to retrieve the authoritative board. Do not submit a different move until the current state is known. The server's retry keys and board revisions complement this recovery behavior; the client does not automatically repeat a write.
+If the connection fails or the server reports an error while submitting a move, use **Refresh game** to retrieve the authoritative board. Further moves remain blocked until the current state is known, including after a failed workspace refresh. A move may have been saved even when its response failed. The server's retry keys and board revisions complement this recovery behavior; the client does not automatically repeat a write.
 
 ## Local boundaries
 

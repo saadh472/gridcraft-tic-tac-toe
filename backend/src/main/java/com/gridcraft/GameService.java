@@ -3,6 +3,8 @@ import jakarta.annotation.PostConstruct;
 import jakarta.validation.constraints.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.util.*;
 import org.springframework.http.HttpStatus;
@@ -57,7 +59,14 @@ class GameService {
         });
     }
     synchronized List<Game> all() {
-        return tx.execute(status -> db.query("SELECT id FROM games ORDER BY id DESC",(row,index)->row.getLong(1)).stream().map(this::game).toList());
+        return tx.execute(status -> {
+            Map<Long,List<Move>> moves=new HashMap<>();
+            db.query("SELECT game_id,position,player,move_number FROM moves ORDER BY game_id,move_number", row -> {
+                moves.computeIfAbsent(row.getLong("game_id"),id->new ArrayList<>())
+                    .add(new Move(row.getInt("position"),row.getString("player"),row.getInt("move_number")));
+            });
+            return db.query("SELECT * FROM games ORDER BY id DESC",(row,index)->readGame(row,moves.getOrDefault(row.getLong("id"),List.of())));
+        });
     }
     synchronized Game get(long id) { return tx.execute(status -> game(id)); }
     synchronized Game move(long id,NewMove input) {
@@ -87,23 +96,27 @@ class GameService {
         });
     }
     synchronized Stats stats() {
-        return tx.execute(status -> {
-            long total=db.queryForObject("SELECT COUNT(*) FROM games",Long.class);
-            long completed=db.queryForObject("SELECT COUNT(*) FROM games WHERE status='FINISHED'",Long.class);
-            return new Stats(total,completed,total-completed,countWinner("X"),countWinner("O"),countWinner("DRAW"));
-        });
+        return tx.execute(status -> db.queryForObject("""
+            SELECT COUNT(*) AS total,COUNT(CASE WHEN status='FINISHED' THEN 1 END) AS completed,
+                COUNT(CASE WHEN winner='X' THEN 1 END) AS x_wins,
+                COUNT(CASE WHEN winner='O' THEN 1 END) AS o_wins,
+                COUNT(CASE WHEN winner='DRAW' THEN 1 END) AS draws FROM games
+            """,(row,index)->new Stats(row.getLong("total"),row.getLong("completed"),row.getLong("total")-row.getLong("completed"),
+                row.getLong("x_wins"),row.getLong("o_wins"),row.getLong("draws"))));
     }
-    private long countWinner(String winner) { return db.queryForObject("SELECT COUNT(*) FROM games WHERE winner=?",Long.class,winner); }
     private Game game(long id) {
         var games=db.query("SELECT * FROM games WHERE id=?",(row,index)-> {
-            char[] board=row.getString("board").toCharArray();
-            List<String> values=new ArrayList<>(); for(char cell:board) values.add(cell=='-'?"":String.valueOf(cell));
             List<Move> moves=db.query("SELECT position,player,move_number FROM moves WHERE game_id=? ORDER BY move_number",(move,n)->new Move(move.getInt(1),move.getString(2),move.getInt(3)),id);
-            return new Game(row.getLong("id"),row.getString("mode"),row.getString("status"),values,row.getString("next_player"),row.getString("winner"),
-                row.getInt("version"),row.getString("created_at"),row.getString("updated_at"),moves,GameRules.winningLine(board));
+            return readGame(row,moves);
         },id);
         if(games.isEmpty()) throw error(NOT_FOUND,"Game not found.");
         return games.get(0);
+    }
+    private static Game readGame(ResultSet row,List<Move> moves) throws SQLException {
+        char[] board=row.getString("board").toCharArray();
+        List<String> values=new ArrayList<>(); for(char cell:board) values.add(cell=='-'?"":String.valueOf(cell));
+        return new Game(row.getLong("id"),row.getString("mode"),row.getString("status"),values,row.getString("next_player"),row.getString("winner"),
+            row.getInt("version"),row.getString("created_at"),row.getString("updated_at"),moves,GameRules.winningLine(board));
     }
     private void recordMove(long id,int position,String player,int number) {
         db.update("INSERT INTO moves(game_id,position,player,move_number) VALUES(?,?,?,?)",id,position,player,number);

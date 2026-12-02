@@ -17,6 +17,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
         ...(mutation ? { 'X-CSRF-TOKEN': csrfToken } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) })
     });
+    if (response.status === 401 && path !== '/login') window.dispatchEvent(new Event('gridcraft:session-expired'));
     let payload: unknown;
     try {
       if (!response.headers.get('Content-Type')?.includes('application/json')) throw new Error('Unexpected content type');
@@ -27,10 +28,9 @@ async function request<T>(path: string, method = 'GET', body?: unknown): Promise
         : 'The server returned an unreadable response. Try refreshing.', response.status, mutation);
     }
     if (!response.ok) {
-      if (response.status === 401 && path !== '/login') window.dispatchEvent(new Event('gridcraft:session-expired'));
       const message = payload && typeof payload === 'object' && 'message' in payload && typeof payload.message === 'string'
         ? payload.message : 'This request could not be completed.';
-      throw new ApiError(message, response.status, false);
+      throw new ApiError(message, response.status, mutation && response.status >= 500);
     }
     return payload as T;
   } catch (error) {

@@ -165,7 +165,7 @@ test('replay shows saved positions without mutating the completed round', async 
 test('history filters and selecting a saved game loads its fresh server snapshot', async () => {
   games = [{ ...round(2), mode: 'LOCAL' }, finishedRound()];
   await ready(); const user = userEvent.setup();
-  await user.selectOptions(screen.getByRole('combobox', { name: 'Filter game history' }), 'FINISHED');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Filter game history by status' }), 'FINISHED');
   expect(screen.queryByRole('button', { name: 'Open two-player game 2' })).not.toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Open solo game 1' }));
   await screen.findByRole('heading', { name: 'X takes the round.' });
@@ -196,4 +196,117 @@ test('empty and loaded scoreboards distinguish a real zero from pending data', a
   const stats = screen.getByRole('heading', { name: 'Your scoreboard' }).closest('section')!;
   expect(within(stats).getByText('X wins')).toBeInTheDocument();
   expect(within(stats).getAllByText('0')).toHaveLength(4);
+});
+
+test('the move timeline jumps to saved positions and the starting board without writes', async () => {
+  games = [finishedRound()];
+  await ready(); const user = userEvent.setup();
+  const move = screen.getByRole('button', { name: 'Replay move 2: O, row 2, column 1' });
+  await user.click(move);
+  expect(move).toHaveAttribute('aria-current', 'step');
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, X' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 2, column 1, O' })).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 2, empty' })).toBeInTheDocument();
+  expect(document.querySelectorAll('.winning')).toHaveLength(0);
+  expect(screen.getByRole('slider', { name: 'Replay move' })).toHaveAttribute('aria-valuetext', 'Move 2 of 5');
+  await user.click(screen.getByRole('button', { name: 'Start replay from empty board' }));
+  expect(screen.getAllByRole('gridcell', { name: /empty/ })).toHaveLength(9);
+  await user.click(screen.getByRole('button', { name: 'Return to final board' }));
+  expect(document.querySelectorAll('.winning')).toHaveLength(3);
+  expect(calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+});
+
+test('replay of an active round hides live turn prompts until returning to play', async () => {
+  games[0] = { ...round(), mode: 'LOCAL', board: ['X', '', '', '', '', '', '', '', ''], nextPlayer: 'O',
+    version: 1, moves: [{ position: 0, player: 'X', moveNumber: 1 }] };
+  await ready(); const user = userEvent.setup();
+  expect(screen.getByText('Your turn')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Previous replay move' }));
+  expect(screen.queryByText('Your turn')).not.toBeInTheDocument();
+  expect(document.querySelectorAll('.turn-light')).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Return to live board' }));
+  expect(screen.getByText('Your turn')).toBeInTheDocument();
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 2, empty' })).toHaveAttribute('aria-disabled', 'false');
+});
+
+test('status and mode filters combine and can be cleared from an empty result', async () => {
+  games = [{ ...round(3), mode: 'LOCAL' }, { ...finishedRound(), id: 2 }, round()];
+  await ready(); const user = userEvent.setup();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Filter history by mode' }), 'SOLO');
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Filter game history by status' }), 'FINISHED');
+  expect(screen.getByText('1 of 3 rounds')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Open solo game 2' })).toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Open solo game 1' })).not.toBeInTheDocument();
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Filter history by mode' }), 'LOCAL');
+  expect(screen.getByText('No rounds in this view.')).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(screen.getByText('3 of 3 rounds')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Open two-player game 3' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Filter game history by status' })).toHaveValue('ALL');
+});
+
+test('opening a round updates its history result from the fresh server snapshot', async () => {
+  games = [round(2), round()];
+  await ready(); const user = userEvent.setup();
+  games[1] = finishedRound();
+  await user.click(screen.getByRole('button', { name: 'Open solo game 1' }));
+  await screen.findByRole('heading', { name: 'X takes the round.' });
+  await user.selectOptions(screen.getByRole('combobox', { name: 'Filter game history by status' }), 'FINISHED');
+  const saved = screen.getByRole('button', { name: 'Open solo game 1' });
+  expect(within(saved).getByText('X wins')).toBeInTheDocument();
+});
+
+test('a server error after saving a move blocks writes and refresh recovers the saved result', async () => {
+  await ready(); const user = userEvent.setup();
+  const baseFetch = fetch;
+  vi.stubGlobal('fetch', vi.fn(async (path: RequestInfo | URL, options?: RequestInit) => {
+    const result = await baseFetch(path, options);
+    return String(path).endsWith('/moves') ? response({ message: 'Service temporarily unavailable.' }, 503) : result;
+  }));
+  await user.click(screen.getByRole('gridcell', { name: 'Row 1, column 1, empty' }));
+  await screen.findByRole('alert');
+  expect(screen.getByRole('button', { name: 'Start new game' })).toBeDisabled();
+  await user.click(screen.getByRole('gridcell', { name: 'Row 1, column 2, empty' }));
+  expect(calls.filter(call => call.path.endsWith('/moves'))).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Refresh game' }));
+  await screen.findByRole('gridcell', { name: 'Row 1, column 1, X' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start new game' })).toBeEnabled());
+  expect(calls.filter(call => call.path.endsWith('/moves'))).toHaveLength(1);
+});
+
+test('a failed workspace refresh blocks stale-board moves until recovery', async () => {
+  await ready(); const user = userEvent.setup();
+  const baseFetch = fetch;
+  let failReads = true;
+  vi.stubGlobal('fetch', vi.fn((path: RequestInfo | URL, options?: RequestInit) =>
+    failReads && String(path) === '/api/games' ? Promise.resolve(response({ message: 'History unavailable.' }, 503)) : baseFetch(path, options)));
+  await user.click(screen.getByRole('button', { name: 'Refresh current game' }));
+  await screen.findByRole('alert');
+  await user.click(screen.getByRole('gridcell', { name: 'Row 1, column 1, empty' }));
+  expect(calls.filter(call => call.path.endsWith('/moves'))).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Start new game' })).toBeDisabled();
+  failReads = false;
+  await user.click(screen.getByRole('button', { name: 'Refresh game' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start new game' })).toBeEnabled());
+});
+
+test('failed sign-out during a refresh leaves an available recovery action', async () => {
+  await ready(); const user = userEvent.setup();
+  const baseFetch = fetch;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  let holdReads = true;
+  vi.stubGlobal('fetch', vi.fn(async (path: RequestInfo | URL, options?: RequestInit) => {
+    if (String(path) === '/api/logout') return response({ message: 'Sign-out unavailable.' }, 503);
+    if (String(path) === '/api/games' && holdReads) await held;
+    return baseFetch(path, options);
+  }));
+  await user.click(screen.getByRole('button', { name: 'Refresh current game' }));
+  await user.click(screen.getByRole('button', { name: 'Sign out' }));
+  await screen.findByRole('alert');
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh game' })).toBeEnabled());
+  holdReads = false; release();
+  await user.click(screen.getByRole('button', { name: 'Refresh game' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Start new game' })).toBeEnabled());
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });

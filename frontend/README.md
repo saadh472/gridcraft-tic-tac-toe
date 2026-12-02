@@ -25,8 +25,8 @@ The production output is `dist/`. It includes the bundled Inter font and its [OF
 
 ## Browser behavior
 
-The client checks session, game, and scoreboard responses before rendering them. Mutations include the current CSRF token and an action-specific UUID. A lost or conflicting response requires a refresh of the authoritative board before further moves; writes are not automatically repeated.
+The client checks session, game, and scoreboard responses before rendering them. Mutations include the current CSRF token and an action-specific UUID. A lost, conflicting, or HTTP 5xx write response requires a refresh of the authoritative board before further moves; writes are not automatically repeated. Failed workspace refreshes also block play until recovery. Unauthorized responses return the player to sign-in even if their response body cannot be read.
 
 The browser may store the selected game ID in local storage. Game boards, moves, results, and statistics remain in SQLite on the server. The interface remains usable if browser storage is unavailable.
 
-Board controls have descriptive cell labels, arrow-key navigation, visible focus, and reduced-motion styles. History and replay remain available after a completed round. The root [README](../README.md) describes the complete application's setup, local demo account, and deployment limits.
+Board controls have descriptive cell labels, arrow-key navigation, visible focus, and reduced-motion styles. History combines status and game-mode filters, shows matching round counts and IDs, and offers a clear-filters action. The replay timeline lists each mark with its row and column and allows direct jumps to a saved move or the starting board. Replay hides live turn prompts and never changes saved state. These controls remain available after a completed round. The root [README](../README.md) describes the complete application's setup, local demo account, and deployment limits.

@@ -40,8 +40,8 @@ function Symbol({ mark, className = '' }: { mark: Mark; className?: string }) {
 function Brand({ inverse = false }: { inverse?: boolean }) {
   return <div className={'brand ' + (inverse ? 'brand-inverse' : '')}><span className="brand-icon" aria-hidden="true"><span /><span /><span /><span /></span><span>GridCraft<span className="brand-period">.</span></span></div>;
 }
-function Notice({ children, action, label = 'Retry' }: { children: ReactNode; action?: () => void; label?: string }) {
-  return <div className="notice" role="alert"><p>{children}</p>{action && <button className="button button-quiet" onClick={action}>{label}<Icon name="refresh" /></button>}</div>;
+function Notice({ children, action, label = 'Retry', disabled = false }: { children: ReactNode; action?: () => void; label?: string; disabled?: boolean }) {
+  return <div className="notice" role="alert"><p>{children}</p>{action && <button className="button button-quiet" disabled={disabled} onClick={action}>{label}<Icon name="refresh" /></button>}</div>;
 }
 function Loading({ text }: { text: string }) { return <div className="loading-state" role="status"><span className="spinner" aria-hidden="true" />{text}</div>; }
 
@@ -122,6 +122,7 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
   const [needsRefresh, setNeedsRefresh] = useState(false);
   const [replayStep, setReplayStep] = useState<number | null>(null);
   const [historyFilter, setHistoryFilter] = useState('ALL');
+  const [historyMode, setHistoryMode] = useState('ALL');
   const [focusIndex, setFocusIndex] = useState(0);
   const mounted = useRef(true);
   const sequence = useRef(0);
@@ -141,7 +142,9 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
       setGames(rounds); setStats(totals); setGame(next); selected.current = next?.id ?? null;
       if (next) rememberGame(next.id);
       setNeedsRefresh(false); setError(''); setReplayStep(null);
-    } catch (failure) { if (mounted.current && current === sequence.current) setError(errorMessage(failure)); }
+    } catch (failure) {
+      if (mounted.current && current === sequence.current) { setError(errorMessage(failure)); setNeedsRefresh(true); }
+    }
     finally { if (mounted.current && current === sequence.current) setLoading(false); }
   }, []);
   useEffect(() => { void refresh(); }, [refresh]);
@@ -181,16 +184,19 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
     selected.current = round.id; setGame(round); setReplayStep(null); setError(''); setLoading(true); setNeedsRefresh(false);
     try {
       const latest = await api.game(round.id);
-      if (mounted.current && current === sequence.current) { setGame(latest); rememberGame(latest.id); }
+      if (mounted.current && current === sequence.current) {
+        setGame(latest); rememberGame(latest.id);
+        setGames(previous => previous.map(round => round.id === latest.id ? latest : round));
+      }
     } catch (failure) {
       if (mounted.current && current === sequence.current) { setError(errorMessage(failure)); setNeedsRefresh(true); }
     } finally { if (mounted.current && current === sequence.current) setLoading(false); }
   }
   async function signOut() {
     if (busy.current) return;
-    busy.current = true; setPending('logout'); ++sequence.current;
+    busy.current = true; setPending('logout'); ++sequence.current; setLoading(false);
     try { onSignedOut(await api.logout()); }
-    catch (failure) { setError(errorMessage(failure)); }
+    catch (failure) { if (mounted.current) { setError(errorMessage(failure)); setNeedsRefresh(true); } }
     finally { busy.current = false; if (mounted.current) setPending(''); }
   }
   function keyboard(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -212,19 +218,22 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
     game.status === 'FINISHED' ? 'Every move is saved. Start another or explore the replay.' :
     pending === 'move' ? 'Saving your move and updating the board…' :
     game.mode === 'SOLO' ? 'You’re X. The AI plays O.' : 'Two players, one board. Take turns on this device.';
-  const filtered = games.filter(round => historyFilter === 'ALL' || round.status === historyFilter);
+  const filtered = games.filter(round => (historyFilter === 'ALL' || round.status === historyFilter) &&
+    (historyMode === 'ALL' || round.mode === historyMode));
+  const historyFiltered = historyFilter !== 'ALL' || historyMode !== 'ALL';
+  const displayedStep = game ? replayStep ?? game.moves.length : 0;
   return <div className="app">
     <a className="skip-link" href="#game-area">Skip to game board</a>
     <header className="topbar"><div className="topbar-inner"><Brand /><span className="topbar-divider" /><span className="workspace-label">Your play space</span><div className="account"><span className="avatar">{(session.user?.displayName || 'Player').slice(0, 1).toUpperCase()}</span><div><strong>{session.user?.displayName || 'Player'}</strong><small>Local workspace</small></div><button className="icon-button" aria-label="Sign out" disabled={!!pending} onClick={() => void signOut()}><Icon name="logout" /></button></div></div></header>
     <main className="workspace">
       <section className="page-heading"><div><span className="eyebrow">THE CLASSIC, A MOVE AT A TIME</span><h1>Make your move<span>.</span></h1><p>A quick challenge. A friendly rematch. Your next great round.</p></div><div className="saved-indicator"><span className="live-dot" />Rounds saved automatically</div></section>
-      {error && <Notice action={() => void refresh(selected.current, true)} label={needsRefresh ? 'Refresh game' : 'Retry loading'}>{error}{needsRefresh && <span className="notice-detail">Your action will not be repeated automatically. Refresh to see what was saved.</span>}</Notice>}
+      {error && <Notice action={() => void refresh(selected.current, true)} disabled={!!pending || loading} label={needsRefresh ? 'Refresh game' : 'Retry loading'}>{error}{needsRefresh && <span className="notice-detail">Refresh to see the saved state before continuing. Changes are never repeated automatically.</span>}</Notice>}
       <div className="play-layout">
         <section className="game-column" id="game-area" tabIndex={-1} aria-label="Current game">
           <div className="board-card">
             <div className="board-topline"><span className="round-chip">{game ? game.mode === 'SOLO' ? 'SOLO CHALLENGE' : 'LOCAL TWO-PLAYER' : 'YOUR NEXT ROUND'}</span><button className="board-refresh" aria-label="Refresh current game" title="Refresh current game" disabled={!!pending || loading} onClick={() => void refresh(selected.current, true)}><Icon name="refresh" /></button></div>
             <div className="board-heading" aria-live="polite" aria-atomic="true"><h2>{heading}</h2><p>{subheading}</p></div>
-            <div className="player-pair"><div className={'player-tag player-x ' + (game?.nextPlayer === 'X' && game.status === 'ACTIVE' && !replaying ? 'is-current' : '')}><Symbol mark="X" /><span>{game?.mode === 'LOCAL' ? 'Player X' : 'You'}<small>{game?.nextPlayer === 'X' && game.status === 'ACTIVE' ? 'Your turn' : 'Crosses'}</small></span>{game?.nextPlayer === 'X' && game.status === 'ACTIVE' && <span className="turn-light" />}</div><span className="versus">VS</span><div className={'player-tag player-o ' + (game?.nextPlayer === 'O' && game.status === 'ACTIVE' && !replaying ? 'is-current' : '')}><Symbol mark="O" /><span>{game?.mode === 'LOCAL' ? 'Player O' : 'Perfect AI'}<small>{game?.nextPlayer === 'O' && game.status === 'ACTIVE' ? 'Your turn' : 'Noughts'}</small></span>{game?.nextPlayer === 'O' && game.status === 'ACTIVE' && <span className="turn-light" />}</div></div>
+            <div className="player-pair"><div className={'player-tag player-x ' + (game?.nextPlayer === 'X' && game.status === 'ACTIVE' && !replaying ? 'is-current' : '')}><Symbol mark="X" /><span>{game?.mode === 'LOCAL' ? 'Player X' : 'You'}<small>{game?.nextPlayer === 'X' && game.status === 'ACTIVE' && !replaying ? 'Your turn' : 'Crosses'}</small></span>{game?.nextPlayer === 'X' && game.status === 'ACTIVE' && !replaying && <span className="turn-light" />}</div><span className="versus">VS</span><div className={'player-tag player-o ' + (game?.nextPlayer === 'O' && game.status === 'ACTIVE' && !replaying ? 'is-current' : '')}><Symbol mark="O" /><span>{game?.mode === 'LOCAL' ? 'Player O' : 'Perfect AI'}<small>{game?.nextPlayer === 'O' && game.status === 'ACTIVE' && !replaying ? 'Your turn' : 'Noughts'}</small></span>{game?.nextPlayer === 'O' && game.status === 'ACTIVE' && !replaying && <span className="turn-light" />}</div></div>
             <div className={'board-grid ' + (loading ? 'board-loading' : '')} role="grid" aria-label="Tic-tac-toe board" aria-busy={pending === 'move' || loading}>
               {[0, 1, 2].map(row => <div className="board-row" role="row" key={row}>{[0, 1, 2].map(column => {
                 const index = row * 3 + column, mark = board[index], winning = winningLine.includes(index);
@@ -239,15 +248,40 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
             </div>
             <div className="board-bottomline"><span>{loading ? <><span className="small-spinner" />Updating saved game…</> : game ? <><span className={'status-dot ' + (game.status === 'FINISHED' ? 'finished' : '')} />{replaying ? 'Replay · Move ' + replayStep + ' of ' + game.moves.length : game.status === 'FINISHED' ? 'Round complete' : 'Round in progress'}</> : 'A new challenge starts with X.'}</span><span>{game ? game.moves.length + ' / 9 moves' : '3 × 3 board'}</span></div>
           </div>
-          <section className="replay-card" aria-labelledby="replay-title"><div className="section-heading"><div><span className="small-label">LOOK BACK, PLAY BETTER</span><h3 id="replay-title"><Icon name="history" />Round replay</h3></div>{replaying && <button className="text-button" onClick={() => setReplayStep(null)}>Return to {game?.status === 'ACTIVE' ? 'live board' : 'final board'}<Icon name="arrow" /></button>}</div>
-            {game?.moves.length ? <><label className="sr-only" htmlFor="replay-range">Replay move</label><div className="replay-controls"><button className="icon-button" aria-label="Previous replay move" disabled={!!pending || loading || (replayStep ?? game.moves.length) === 0} onClick={() => setReplayStep(Math.max(0, (replayStep ?? game.moves.length) - 1))}><span aria-hidden="true">‹</span></button><input id="replay-range" type="range" min={0} max={game.moves.length} value={replayStep ?? game.moves.length} disabled={!!pending || loading} onChange={event => setReplayStep(Number(event.target.value))} /><button className="icon-button" aria-label="Next replay move" disabled={!!pending || loading || (replayStep ?? game.moves.length) === game.moves.length} onClick={() => setReplayStep(Math.min(game.moves.length, (replayStep ?? 0) + 1))}><span aria-hidden="true">›</span></button><output htmlFor="replay-range">{replayStep ?? game.moves.length}<span> / {game.moves.length}</span></output></div><p className="replay-hint">{replaying ? 'You’re viewing a saved moment. Return to the live board to continue playing.' : 'Move the slider to explore the round without changing its result.'}</p></> : <p className="empty-copy">Your first move starts the story. Play a round to explore its replay here.</p>}
+          <section className="replay-card" aria-labelledby="replay-title"><div className="section-heading"><div><span className="small-label">LOOK BACK, PLAY BETTER</span><h3 id="replay-title"><Icon name="history" />Round replay</h3></div>{replaying && <button className="text-button" disabled={!!pending || loading} onClick={() => setReplayStep(null)}>Return to {game?.status === 'ACTIVE' ? 'live board' : 'final board'}<Icon name="arrow" /></button>}</div>
+            {game?.moves.length ? <>
+              <label className="sr-only" htmlFor="replay-range">Replay move</label>
+              <div className="replay-controls">
+                <button className="icon-button" aria-label="Previous replay move" disabled={!!pending || loading || displayedStep === 0} onClick={() => setReplayStep(Math.max(0, displayedStep - 1))}><span aria-hidden="true">‹</span></button>
+                <input id="replay-range" type="range" min={0} max={game.moves.length} value={displayedStep} aria-valuetext={displayedStep === 0 ? 'Starting board' : 'Move ' + displayedStep + ' of ' + game.moves.length} disabled={!!pending || loading} onChange={event => setReplayStep(Number(event.target.value))} />
+                <button className="icon-button" aria-label="Next replay move" disabled={!!pending || loading || displayedStep === game.moves.length} onClick={() => setReplayStep(Math.min(game.moves.length, displayedStep + 1))}><span aria-hidden="true">›</span></button>
+                <output htmlFor="replay-range">{displayedStep}<span> / {game.moves.length}</span></output>
+              </div>
+              <ol className="move-timeline" aria-label="Saved moves">
+                <li><button className="move-step move-start" aria-label="Start replay from empty board" disabled={!!pending || loading} aria-current={replaying && displayedStep === 0 ? 'step' : undefined} onClick={() => setReplayStep(0)}><span className="move-number">0</span><span>Start<small>Empty board</small></span></button></li>
+                {game.moves.map(move => <li key={move.moveNumber}>
+                  <button className="move-step" disabled={!!pending || loading} aria-label={'Replay move ' + move.moveNumber + ': ' + move.player + ', row ' + (Math.floor(move.position / 3) + 1) + ', column ' + (move.position % 3 + 1)} aria-current={displayedStep === move.moveNumber ? 'step' : undefined} onClick={() => setReplayStep(move.moveNumber)}>
+                    <span className="move-number">{move.moveNumber}</span><Symbol mark={move.player} /><span>{move.player}<small>R{Math.floor(move.position / 3) + 1} · C{move.position % 3 + 1}</small></span>
+                  </button>
+                </li>)}
+              </ol>
+              <p className="replay-hint">{replaying ? 'You’re viewing a saved moment. Return to the saved board when you’re ready.' : 'Select a move or use the slider to explore this round.'}</p>
+            </> : <p className="empty-copy">Your first move starts the story. Play a round to explore its replay here.</p>}
           </section>
           <p className="keyboard-hint"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd><span>Navigate the board</span><kbd>Enter</kbd><span>Place your mark</span></p>
         </section>
         <aside className="side-column" aria-label="Game options and history">
           <section className="new-game-card"><div className="section-heading"><div><span className="small-label">FIND YOUR CHALLENGE</span><h3>Start a new round</h3></div><span className="decorative-plus" aria-hidden="true">+</span></div><div className="mode-options" aria-label="Game mode"><button className={'mode-option ' + (mode === 'SOLO' ? 'selected' : '')} aria-pressed={mode === 'SOLO'} disabled={!!pending} onClick={() => setMode('SOLO')}><span className="mode-icon"><Icon name="shield" /></span><span><strong>Solo challenge</strong><small>Take on the perfect AI</small></span><span className="radio-indicator" /></button><button className={'mode-option ' + (mode === 'LOCAL' ? 'selected' : '')} aria-pressed={mode === 'LOCAL'} disabled={!!pending} onClick={() => setMode('LOCAL')}><span className="mode-icon"><Icon name="people" /></span><span><strong>Play a friend</strong><small>Two players, one device</small></span><span className="radio-indicator" /></button></div><button className="button button-primary new-game-button" disabled={!!pending || loading || needsRefresh} onClick={newGame}>{pending === 'create' ? <><span className="spinner" />Creating round…</> : <>Start new game<Icon name="arrow" /></>}</button><p className="micro-copy">Previous rounds stay in your history.</p></section>
           <section className="stats-card" aria-labelledby="stats-title"><div className="section-heading"><div><span className="small-label">EVERY ROUND ADDS UP</span><h3 id="stats-title">Your scoreboard</h3></div><span className="section-count">{stats?.totalGames ?? '—'} rounds</span></div><div className="stats-grid"><div className="stat stat-x"><span><Symbol mark="X" />X wins</span><strong>{stats?.xWins ?? '—'}</strong></div><div className="stat stat-o"><span><Symbol mark="O" />O wins</span><strong>{stats?.oWins ?? '—'}</strong></div><div className="stat"><span>Draws</span><strong>{stats?.draws ?? '—'}</strong></div><div className="stat"><span>In progress</span><strong>{stats?.activeGames ?? '—'}</strong></div></div><p className="stats-footnote">Across solo and local games · {stats?.completedGames ?? '—'} completed</p></section>
-          <section className="history-card" aria-labelledby="history-title"><div className="section-heading"><div><span className="small-label">PICK UP WHERE YOU LEFT OFF</span><h3 id="history-title">Recent rounds</h3></div><Icon name="history" /></div><label className="sr-only" htmlFor="history-filter">Filter game history</label><select id="history-filter" className="history-filter" value={historyFilter} disabled={!!pending} onChange={event => setHistoryFilter(event.target.value)}><option value="ALL">All rounds</option><option value="ACTIVE">In progress</option><option value="FINISHED">Completed</option></select><div className="history-list">{filtered.length ? filtered.map(round => <button className={'history-item ' + (game?.id === round.id ? 'is-selected' : '')} key={round.id} aria-label={'Open ' + (round.mode === 'SOLO' ? 'solo' : 'two-player') + ' game ' + round.id} aria-current={game?.id === round.id ? 'true' : undefined} disabled={!!pending} onClick={() => void selectGame(round)}><span className={'history-symbol ' + (round.winner === 'X' ? 'result-x' : round.winner === 'O' ? 'result-o' : '')}>{round.winner === 'X' || round.winner === 'O' ? <Symbol mark={round.winner} /> : round.winner === 'DRAW' ? <span aria-hidden="true">=</span> : <Icon name="play" />}</span><span className="history-description"><strong>{round.mode === 'SOLO' ? 'Solo challenge' : 'Two-player round'}<span className={'result-badge ' + (round.status === 'ACTIVE' ? 'active' : '')}>{round.winner === 'DRAW' ? 'Draw' : round.winner ? round.winner + ' wins' : 'In progress'}</span></strong><small>{timestamp(round.updatedAt)}</small></span><Icon name="chevron" /></button>) : <div className="history-empty"><Icon name="history" /><strong>{loading ? 'Loading saved rounds…' : historyFilter === 'ALL' ? 'Your next move starts here.' : 'No rounds in this view.'}</strong><p>{historyFilter === 'ALL' ? 'Start a game to build your history.' : 'Choose another filter to see more games.'}</p></div>}</div></section>
+          <section className="history-card" aria-labelledby="history-title">
+            <div className="section-heading"><div><span className="small-label">PICK UP WHERE YOU LEFT OFF</span><h3 id="history-title">Recent rounds</h3></div><Icon name="history" /></div>
+            <div className="history-filters">
+              <div><label htmlFor="history-filter">Status</label><select id="history-filter" className="history-filter" aria-label="Filter game history by status" value={historyFilter} disabled={!!pending} onChange={event => setHistoryFilter(event.target.value)}><option value="ALL">All rounds</option><option value="ACTIVE">In progress</option><option value="FINISHED">Completed</option></select></div>
+              <div><label htmlFor="history-mode">Mode</label><select id="history-mode" className="history-filter" aria-label="Filter history by mode" value={historyMode} disabled={!!pending} onChange={event => setHistoryMode(event.target.value)}><option value="ALL">All modes</option><option value="SOLO">Solo</option><option value="LOCAL">Two players</option></select></div>
+            </div>
+            <div className="history-summary"><span role="status">{filtered.length} of {games.length} rounds</span>{historyFiltered && <button className="text-button" disabled={!!pending} onClick={() => { setHistoryFilter('ALL'); setHistoryMode('ALL'); }}>Clear filters</button>}</div>
+            <div className="history-list">{filtered.length ? filtered.map(round => <button className={'history-item ' + (game?.id === round.id ? 'is-selected' : '')} key={round.id} aria-label={'Open ' + (round.mode === 'SOLO' ? 'solo' : 'two-player') + ' game ' + round.id} aria-current={game?.id === round.id ? 'true' : undefined} disabled={!!pending} onClick={() => void selectGame(round)}><span className={'history-symbol ' + (round.winner === 'X' ? 'result-x' : round.winner === 'O' ? 'result-o' : '')}>{round.winner === 'X' || round.winner === 'O' ? <Symbol mark={round.winner} /> : round.winner === 'DRAW' ? <span aria-hidden="true">=</span> : <Icon name="play" />}</span><span className="history-description"><strong>{round.mode === 'SOLO' ? 'Solo challenge' : 'Two-player round'}<span className={'result-badge ' + (round.status === 'ACTIVE' ? 'active' : '')}>{round.winner === 'DRAW' ? 'Draw' : round.winner ? round.winner + ' wins' : 'In progress'}</span></strong><small>#{round.id} · {timestamp(round.updatedAt)}</small></span><Icon name="chevron" /></button>) : <div className="history-empty"><Icon name="history" /><strong>{loading ? 'Loading saved rounds…' : historyFiltered ? 'No rounds in this view.' : 'Your next move starts here.'}</strong><p>{historyFiltered ? 'Clear the filters to see all saved games.' : 'Start a game to build your history.'}</p></div>}</div>
+          </section>
         </aside>
       </div>
       <footer className="workspace-footer"><Brand /><p>A classic game. Room for a better next move.</p><span>Play. Learn. Replay.</span></footer>

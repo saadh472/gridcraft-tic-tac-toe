@@ -19,9 +19,9 @@ class GameRulesTest {
     }
     @Test void solverWinsOrBlocksAndNeverChangesItsInput() {
         char[] winning="OO-XX----".toCharArray(), block="XX--O----".toCharArray();
-        assertEquals(2,GameRules.bestMove(winning));
+        assertEquals(2,GameRules.bestMove(winning, 'O'));
         assertEquals("OO-XX----",new String(winning));
-        assertEquals(2,GameRules.bestMove(block));
+        assertEquals(2,GameRules.bestMove(block, 'O'));
         assertEquals("XX--O----",new String(block));
     }
     @Test void minimaxNeverLosesAgainstEveryPossibleHumanContinuation() {
@@ -35,7 +35,7 @@ class GameRulesTest {
             String result=GameRules.outcome(board);
             assertNotEquals("X",result,"Computer lost on "+new String(board));
             if(result==null) {
-                int computer=GameRules.bestMove(board);
+                int computer=GameRules.bestMove(board, 'O');
                 assertEquals('-',board[computer]);
                 board[computer]='O';
                 result=GameRules.outcome(board);

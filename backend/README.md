@@ -62,6 +62,7 @@ After login, `user` contains `username` and `displayName`. Calls should remain o
 | `GET /api/games` | All games in the local workspace, newest first |
 | `POST /api/games` | `{mode,requestId}` → new game, HTTP 201 |
 | `GET /api/games/{id}` | Current board and complete ordered move history |
+| `GET /api/games/{id}/hint` | Suggested `{position,player,version}` for the current turn |
 | `POST /api/games/{id}/moves` | `{position,version,requestId}` → updated game |
 | `GET /api/stats` | `{totalGames,completedGames,activeGames,xWins,oWins,draws}` |
 
@@ -86,6 +87,8 @@ After login, `user` contains `username` and `displayName`. Calls should remain o
 ```
 
 IDs are numeric. Positions run from 0 through 8, left-to-right and top-to-bottom. Empty cells are empty strings. A finished game has `status:"FINISHED"`, `nextPlayer:null`, and `winner:"X"`, `"O"`, or `"DRAW"`. A winning line contains three zero-based positions; a draw has no winning line.
+
+The hint endpoint reads the saved board and recommends one legal square for the current player in either mode. Use `player` and `version` to match the suggestion to the displayed board. The endpoint returns HTTP 409 for a finished round.
 
 New games start at version 0. Each accepted move request increments the version once; in solo mode this can record two individual moves. Move numbers start at 1 and increment for each mark. Always use the returned version for the next request rather than calculating it from the number of marks.
 

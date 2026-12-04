@@ -14,6 +14,8 @@ Choose solo play and start a new round. You play X, and the computer plays O. Se
 
 The server validates that request, applies the human move, calculates the minimax response if the game continues, and commits both marks together. The computer is deterministic and cannot lose under the tested rules. A draw is a normal result of perfect play.
 
+Choose **Show hint** during an active round to see the square the solver recommends for the current player. You can play any available square. When the round ends, **Play again** opens a new board in the same mode and keeps the previous round in history.
+
 ## 3. Share a board
 
 Choose two-player mode and start a new round. Two people use the same device, alternating X and O. The active turn and board result come from the server. This mode does not create separate remote sessions or player accounts.

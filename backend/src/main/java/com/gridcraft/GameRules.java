@@ -14,13 +14,23 @@ final class GameRules {
         for(int[] line:LINES) if(board[line[0]]!='-'&&board[line[0]]==board[line[1]]&&board[line[1]]==board[line[2]]) return List.of(line[0],line[1],line[2]);
         return List.of();
     }
-    static int bestMove(char[] board) {
-        if(outcome(board)!=null) throw new IllegalArgumentException("A finished board has no move.");
-        int best=-100, selected=-1;
-        Map<String,Integer> cache=new HashMap<>();
-        for(int position:PRIORITY) if(board[position]=='-') {
-            board[position]='O'; int score=minimax(board,'X',1,cache); board[position]='-';
-            if(score>best) { best=score; selected=position; }
+    static int bestMove(char[] board, char player) {
+        if (outcome(board) != null) throw new IllegalArgumentException("A finished board has no move.");
+        char opponent = player == 'O' ? 'X' : 'O';
+        int bestScore = Integer.MIN_VALUE;
+        int selected = -1;
+        Map<String,Integer> cache = new HashMap<>();
+        for (int position : PRIORITY) {
+            if (board[position] != '-') continue;
+            board[position] = player;
+            // Minimax scores are from O's perspective.
+            int score = minimax(board, opponent, 1, cache);
+            board[position] = '-';
+            if (player == 'X') score = -score;
+            if (score > bestScore) {
+                bestScore = score;
+                selected = position;
+            }
         }
         return selected;
     }

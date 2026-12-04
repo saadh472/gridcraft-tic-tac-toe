@@ -22,6 +22,7 @@ class GameService {
     record NewMove(@NotNull @Min(0) @Max(8) Integer position, @NotNull @PositiveOrZero Integer version,
         @NotNull @Pattern(regexp="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}") String requestId) {}
     record Move(int position,String player,int moveNumber) {}
+    record Hint(int position, String player, int version) {}
     record Game(long id,String mode,String status,List<String> board,String nextPlayer,String winner,int version,
         String createdAt,String updatedAt,List<Move> moves,List<Integer> winningLine) {}
     record Stats(long totalGames,long completedGames,long activeGames,long xWins,long oWins,long draws) {}
@@ -69,6 +70,15 @@ class GameService {
         });
     }
     synchronized Game get(long id) { return tx.execute(status -> game(id)); }
+    Hint hint(long id) {
+        Game snapshot = get(id);
+        if (!snapshot.status().equals("ACTIVE")) {
+            throw error(CONFLICT, "Hints are available only while a round is in progress.");
+        }
+        String player = snapshot.nextPlayer();
+        int position = GameRules.bestMove(toChars(snapshot.board()), player.charAt(0));
+        return new Hint(position, player, snapshot.version());
+    }
     synchronized Game move(long id,NewMove input) {
         String request=UUID.fromString(input.requestId()).toString();
         String fingerprint=digest("MOVE|"+id+"|"+input.position()+"|"+input.version());
@@ -86,7 +96,7 @@ class GameService {
             String winner=GameRules.outcome(board);
             String next=winner==null?(player.equals("X")?"O":"X"):null;
             if(current.mode().equals("SOLO")&&winner==null) {
-                int selected=GameRules.bestMove(board); board[selected]='O'; recordMove(id,selected,"O",number);
+                int selected=GameRules.bestMove(board, 'O'); board[selected]='O'; recordMove(id,selected,"O",number);
                 winner=GameRules.outcome(board); next=winner==null?"X":null;
             }
             int updated=db.update("UPDATE games SET board=?,status=?,next_player=?,winner=?,version=version+1,updated_at=? WHERE id=? AND version=?",

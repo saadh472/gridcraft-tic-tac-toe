@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent, ReactNode } from 'react';
 import { api, ApiError } from './api';
+import { MoveHint } from './MoveHint';
+import type { BoardHint } from './MoveHint';
 import type { Game, Mark, Mode, Session, Stats } from './types';
 
 const storageKey = 'gridcraft-last-game';
@@ -115,6 +117,7 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
   const [games, setGames] = useState<Game[]>([]);
   const [stats, setStats] = useState<Stats | null>(null);
   const [game, setGame] = useState<Game | null>(null);
+  const [hint, setHint] = useState<BoardHint | null>(null);
   const [mode, setMode] = useState<Mode>('SOLO');
   const [pending, setPending] = useState('');
   const [loading, setLoading] = useState(true);
@@ -167,11 +170,17 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
       if (kind === 'create' && uncertain) selected.current = null;
     } finally { busy.current = false; if (mounted.current) setPending(''); }
   }
-  function newGame() {
+  function startRound(roundMode: Mode) {
     if (busy.current || loading || needsRefresh) return;
     const requestId = crypto.randomUUID();
     focusNewBoard.current = true;
-    void mutate('create', () => api.create(mode, requestId));
+    void mutate('create', () => api.create(roundMode, requestId));
+  }
+  function newGame() { startRound(mode); }
+  function rematch() {
+    if (!game || game.status !== 'FINISHED' || replayStep !== null || busy.current || loading || needsRefresh) return;
+    setMode(game.mode);
+    startRound(game.mode);
   }
   function play(position: number) {
     if (!game || game.status !== 'ACTIVE' || game.board[position] || pending || loading || needsRefresh || replayStep !== null) return;
@@ -211,6 +220,7 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
   const replaying = replayStep !== null;
   const board = game ? (replaying ? replayBoard(game, replayStep) : game.board) : Array<Mark>(9).fill('');
   const canPlay = !!game && game.status === 'ACTIVE' && !pending && !loading && !needsRefresh && !replaying;
+  const currentHint = canPlay && hint && hint.gameId === game.id && hint.version === game.version ? hint : null;
   const winningLine = game && (!replaying || replayStep === game.moves.length) ? game.winningLine : [];
   const heading = !game ? 'Your board is ready.' : replaying ? 'Revisit every move.' :
     game.winner === 'DRAW' ? 'A well-played draw.' : game.winner ? game.winner + ' takes the round.' : game.nextPlayer + ' to move.';
@@ -238,7 +248,8 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
               {[0, 1, 2].map(row => <div className="board-row" role="row" key={row}>{[0, 1, 2].map(column => {
                 const index = row * 3 + column, mark = board[index], winning = winningLine.includes(index);
                 return <button role="gridcell" key={index} ref={element => { cells.current[index] = element; }}
-                  className={'board-cell ' + (mark ? 'occupied mark-' + mark.toLowerCase() : 'empty') + (winning ? ' winning' : '')}
+                  className={'board-cell ' + (mark ? 'occupied mark-' + mark.toLowerCase() : 'empty') + (winning ? ' winning' : '') + (currentHint?.position === index ? ' hinted' : '')}
+                  aria-describedby={currentHint?.position === index ? 'move-hint-description' : undefined}
                   aria-label={'Row ' + (row + 1) + ', column ' + (column + 1) + ', ' + (mark || 'empty')}
                   aria-disabled={!canPlay || !!mark} tabIndex={focusIndex === index ? 0 : -1} onFocus={() => setFocusIndex(index)}
                   onKeyDown={event => keyboard(event, index)} onClick={() => play(index)} style={{ '--cell-index': index } as CSSProperties}>
@@ -247,6 +258,11 @@ function Workspace({ session, onSignedOut }: { session: Session; onSignedOut: (s
               })}</div>)}
             </div>
             <div className="board-bottomline"><span>{loading ? <><span className="small-spinner" />Updating saved game…</> : game ? <><span className={'status-dot ' + (game.status === 'FINISHED' ? 'finished' : '')} />{replaying ? 'Replay · Move ' + replayStep + ' of ' + game.moves.length : game.status === 'FINISHED' ? 'Round complete' : 'Round in progress'}</> : 'A new challenge starts with X.'}</span><span>{game ? game.moves.length + ' / 9 moves' : '3 × 3 board'}</span></div>
+            {canPlay && <MoveHint key={game.id + ':' + game.version} game={game} hint={currentHint} onChange={setHint} />}
+            {game?.status === 'FINISHED' && <section className="round-actions" aria-label="Play another round">
+              <div><strong>Ready for a rematch?</strong><p id="rematch-detail">{replaying ? 'Return to the final board to play again.' : (game.mode === 'SOLO' ? 'Same AI challenge.' : 'Same two-player match.') + ' This round stays saved.'}</p></div>
+              <button className="button button-primary" disabled={!!pending || loading || needsRefresh || replaying} aria-describedby="rematch-detail" onClick={rematch}>{pending === 'create' ? <><span className="spinner" aria-hidden="true" />Starting round…</> : <>Play again<Icon name="refresh" /></>}</button>
+            </section>}
           </div>
           <section className="replay-card" aria-labelledby="replay-title"><div className="section-heading"><div><span className="small-label">LOOK BACK, PLAY BETTER</span><h3 id="replay-title"><Icon name="history" />Round replay</h3></div>{replaying && <button className="text-button" disabled={!!pending || loading} onClick={() => setReplayStep(null)}>Return to {game?.status === 'ACTIVE' ? 'live board' : 'final board'}<Icon name="arrow" /></button>}</div>
             {game?.moves.length ? <>

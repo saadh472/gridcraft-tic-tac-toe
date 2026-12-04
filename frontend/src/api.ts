@@ -1,4 +1,4 @@
-import type { Game, Mode, Session, Stats } from './types';
+import type { Game, Mode, MoveSuggestion, Session, Stats } from './types';
 
 let csrfToken = '';
 let sessionPending: Promise<Session> | null = null;
@@ -90,6 +90,14 @@ export const api = {
   logout: () => changeSession('/logout', {}),
   games: () => request<unknown>('/games').then(games),
   game: (id: number) => request<unknown>('/games/' + id).then(value => game(value)),
+  async hint(id: number): Promise<MoveSuggestion> {
+    const value = await request<unknown>('/games/' + id + '/hint');
+    if (!record(value) || !whole(value.position) || value.position > 8 || !whole(value.version) ||
+        (value.player !== 'X' && value.player !== 'O')) {
+      throw new ApiError('The hint could not be read. Try again.');
+    }
+    return { position: value.position, player: value.player, version: value.version };
+  },
   stats: () => request<unknown>('/stats').then(stats),
   create: (mode: Mode, requestId: string) => request<unknown>('/games', 'POST', { mode, requestId }).then(value => game(value, true)),
   move: (id: number, position: number, version: number, requestId: string) =>

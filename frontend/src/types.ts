@@ -1,6 +1,7 @@
 export type Mark = '' | 'X' | 'O';
 export type Mode = 'SOLO' | 'LOCAL';
 export type Outcome = 'X' | 'O' | 'DRAW' | null;
+export interface MoveSuggestion { position: number; player: 'X' | 'O'; version: number; }
 export interface Move { position: number; player: 'X' | 'O'; moveNumber: number; }
 export interface Game {
   id: number;

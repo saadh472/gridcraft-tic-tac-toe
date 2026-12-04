@@ -310,3 +310,61 @@ test('failed sign-out during a refresh leaves an available recovery action', asy
   await waitFor(() => expect(screen.getByRole('button', { name: 'Start new game' })).toBeEnabled());
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
 });
+
+test.each(['SOLO', 'LOCAL'] as const)('rematch preserves the finished %s round and starts its mode despite another selection', async mode => {
+  games = [{ ...finishedRound(), mode }];
+  await ready(); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: mode === 'SOLO' ? /Play a friend/ : /Solo challenge/ }));
+  await user.click(screen.getByRole('button', { name: 'Play again' }));
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'X to move.' })).toBeInTheDocument());
+  const creates = calls.filter(call => call.path === '/api/games' && call.method === 'POST');
+  expect(creates).toHaveLength(1);
+  expect(creates[0].body.mode).toBe(mode);
+  expect(creates[0].body.requestId).toMatch(/^[0-9a-f-]{36}$/);
+  expect(games).toHaveLength(2);
+  expect(games[1]).toMatchObject({ mode, status: 'FINISHED', winner: 'X', moves: finishedRound().moves });
+  expect(screen.getByRole('button', { name: 'Open ' + (mode === 'SOLO' ? 'solo' : 'two-player') + ' game 1' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: mode === 'SOLO' ? /Solo challenge/ : /Play a friend/ })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getAllByRole('gridcell', { name: /empty/ })).toHaveLength(9);
+  expect(screen.getByRole('gridcell', { name: 'Row 1, column 1, empty' })).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Play again' })).not.toBeInTheDocument();
+});
+
+test('rematch is unavailable while exploring a finished round replay', async () => {
+  games = [finishedRound()];
+  await ready(); const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Previous replay move' }));
+  expect(screen.getByRole('button', { name: 'Play again' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Play again' }));
+  expect(calls.filter(call => call.method !== 'GET')).toHaveLength(0);
+  await user.click(screen.getByRole('button', { name: 'Return to final board' }));
+  expect(screen.getByRole('button', { name: 'Play again' })).toBeEnabled();
+});
+
+test('a pending rematch submits once and an uncertain creation requires refresh', async () => {
+  games = [finishedRound()];
+  await ready(); const user = userEvent.setup();
+  const baseFetch = fetch;
+  let release!: () => void;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  vi.stubGlobal('fetch', vi.fn(async (path: RequestInfo | URL, options?: RequestInit) => {
+    if (String(path) === '/api/games' && options?.method === 'POST') {
+      await held;
+      await baseFetch(path, options);
+      return response({ message: 'The new round could not be confirmed.' }, 503);
+    }
+    return baseFetch(path, options);
+  }));
+  await user.click(screen.getByRole('button', { name: 'Play again' }));
+  expect(screen.getByRole('button', { name: 'Starting round…' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Creating round…' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: 'Starting round…' }));
+  release();
+  await screen.findByRole('alert');
+  expect(screen.getByRole('button', { name: 'Play again' })).toBeDisabled();
+  expect(calls.filter(call => call.path === '/api/games' && call.method === 'POST')).toHaveLength(1);
+  await user.click(screen.getByRole('button', { name: 'Refresh game' }));
+  await waitFor(() => expect(screen.getByRole('heading', { name: 'X to move.' })).toBeInTheDocument());
+  expect(calls.filter(call => call.path === '/api/games' && call.method === 'POST')).toHaveLength(1);
+  expect(games).toHaveLength(2);
+});

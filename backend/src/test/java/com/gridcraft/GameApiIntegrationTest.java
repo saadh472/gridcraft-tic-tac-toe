@@ -90,6 +90,31 @@ class GameApiIntegrationTest {
         assertEquals("DRAW",game.path("winner").asText()); assertEquals("FINISHED",game.path("status").asText());
         assertEquals(0,game.path("winningLine").size()); assertEquals(1,call("GET","/stats",null,false).body.path("draws").asInt());
     }
+    @Test void hintsUseTheSavedTurnAndRevisionWithoutChangingTheGame() throws Exception {
+        assertEquals(401, call("GET", "/games/1/hint", null, false).status);
+        login();
+        assertEquals(404, call("GET", "/games/999999999/hint", null, false).status);
+        JsonNode solo = create("SOLO");
+        String soloPath = "/games/" + solo.path("id").asLong();
+        Result opening = call("GET", soloPath + "/hint", null, false);
+        assertEquals(200, opening.status);
+        assertEquals(json.valueToTree(Map.of("position", 4, "player", "X", "version", 0)), opening.body);
+        assertEquals(solo, call("GET", soloPath, null, false).body);
+
+        JsonNode local = create("LOCAL");
+        String gamePath = "/games/" + local.path("id").asLong();
+        for (int square : new int[]{0, 3, 1}) local = move(local, square).body;
+        Result block = call("GET", gamePath + "/hint", null, false);
+        assertEquals(200, block.status);
+        assertEquals(json.valueToTree(Map.of("position", 2, "player", "O", "version", 3)), block.body);
+        local = move(local, 4).body;
+        Result win = call("GET", gamePath + "/hint", null, false);
+        assertEquals(200, win.status);
+        assertEquals(json.valueToTree(Map.of("position", 2, "player", "X", "version", 4)), win.body);
+        assertEquals(local, call("GET", gamePath, null, false).body);
+        assertEquals(200, move(local, 2).status);
+        assertEquals(409, call("GET", gamePath + "/hint", null, false).status);
+    }
     @Test void historyKeepsEachGamesOrderedMovesAndStatisticsIncludeEveryOutcome() throws Exception {
         login();
         assertEquals(0,call("GET","/games",null,false).body.size());

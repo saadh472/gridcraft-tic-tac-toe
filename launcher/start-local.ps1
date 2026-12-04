@@ -16,8 +16,19 @@ function Get-Fingerprint([string[]]$Paths) {
     if(Test-Path -LiteralPath $item -PathType Container) { Get-ChildItem -LiteralPath $item -Recurse -File }
     elseif(Test-Path -LiteralPath $item -PathType Leaf) { Get-Item -LiteralPath $item }
   }
-  $entries=foreach($file in ($files | Sort-Object FullName)) { $file.FullName+':'+(Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash }
+  $entries=foreach($file in ($files | Sort-Object FullName)) { $file.FullName+':'+(Get-FileSha256 $file.FullName) }
   return Get-TextHash ($entries -join [Environment]::NewLine)
+}
+function Get-FileSha256([string]$Path) {
+  $hasher=[Security.Cryptography.SHA256]::Create()
+  $stream=$null
+  try {
+    $stream=[IO.File]::OpenRead($Path)
+    return ([BitConverter]::ToString($hasher.ComputeHash($stream))).Replace('-','')
+  } finally {
+    if($stream) { $stream.Dispose() }
+    $hasher.Dispose()
+  }
 }
 function Get-TextHash([string]$Value) {
   $hasher=[Security.Cryptography.SHA256]::Create()
@@ -77,7 +88,7 @@ try {
   if(!(Test-Path -LiteralPath (Join-Path $frontendRoot 'package-lock.json'))) { throw 'The React frontend is incomplete: package-lock.json is missing.' }
   $frontInputs=@('src','public','index.html','package.json','package-lock.json','tsconfig.json','vite.config.ts') | ForEach-Object { Join-Path $frontendRoot $_ }
   $frontendHash=Get-Fingerprint $frontInputs
-  $lockHash=(Get-FileHash -LiteralPath (Join-Path $frontendRoot 'package-lock.json') -Algorithm SHA256).Hash
+  $lockHash=Get-FileSha256 (Join-Path $frontendRoot 'package-lock.json')
   if($Rebuild -or !(Test-Path -LiteralPath (Join-Path $frontendRoot 'dist/index.html')) -or $state.frontend -ne $frontendHash) {
     $npm=Get-Command npm.cmd -ErrorAction SilentlyContinue
     if(!$npm) { throw 'Install Node.js 24 or newer to build React.' }

@@ -10,6 +10,7 @@ A full-stack Tic-Tac-Toe application with a React interface, a Java API, and per
 
 - **Solo play:** the human plays X against a deterministic minimax opponent playing O. Exhaustive solver tests cover every possible human continuation.
 - **Two players on one device:** alternate X and O on the same board. This is local shared-device play, not remote multiplayer.
+- **Hints and rematches:** ask for a suggested square on either player's turn. After a round ends, choose **Play again** to start another in the same mode.
 - **Authoritative game rules:** the Java service validates turns, squares, board revisions, wins, and draws. The browser renders the returned state.
 - **Persistent history and replay:** SQLite stores each board, ordered moves, and results. Filter rounds by mode and status, resume an active round, or jump to any saved move with the replay timeline.
 - **Workspace statistics:** review completed rounds, active games, X wins, O wins, and draws from saved records.

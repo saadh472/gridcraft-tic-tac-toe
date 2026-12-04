@@ -11,6 +11,8 @@ class GameController {
     @GetMapping("/health") Map<String,String> health() { return Map.of("application","gridcraft","status","ok"); }
     @GetMapping("/games") List<GameService.Game> games() { return service.all(); }
     @GetMapping("/games/{id}") GameService.Game game(@PathVariable long id) { return service.get(id); }
+    @GetMapping("/games/{id}/hint")
+    GameService.Hint hint(@PathVariable long id) { return service.hint(id); }
     @PostMapping("/games") @ResponseStatus(HttpStatus.CREATED)
     GameService.Game create(@Valid @RequestBody GameService.NewGame input) { return service.create(input); }
     @PostMapping("/games/{id}/moves")

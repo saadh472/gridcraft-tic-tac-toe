@@ -1,5 +1,7 @@
 # GridCraft
 
+[![Quality](https://github.com/saadh472/gridcraft-tic-tac-toe/actions/workflows/quality.yml/badge.svg)](https://github.com/saadh472/gridcraft-tic-tac-toe/actions/workflows/quality.yml) ![Java 17](https://img.shields.io/badge/Java-17-orange) ![Spring Boot 3.5](https://img.shields.io/badge/Spring%20Boot-3.5-6DB33F) ![React 19](https://img.shields.io/badge/React-19-61DAFB) ![License: MIT](https://img.shields.io/badge/License-MIT-blue)
+
 A full-stack Tic-Tac-Toe application with a React interface, a Java API, and persistent SQLite game history. Play an unbeatable computer opponent or share a board with a second player, then replay the saved moves.
 
 **Java 17 · Spring Boot · Spring Security · React · TypeScript · Vite · SQLite**
